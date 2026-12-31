@@ -173,7 +173,8 @@ def find_bets(n, pair, winner, times, side):
 def one_group(seed, players, days, bank, part, target, stop, shoes_per_day, max_bets,
               times, same_cards, reverse, cards_left, final, count):
     """final[0] 是抄數字、final[1] 是丟硬幣。
-    count：0 局數 1 牌靴 2 切入點(不含和局) 3 猜中 4 有切入點的牌靴 5 押了幾注 6 打了幾場 7 達標幾場"""
+    count：0 局數 1 牌靴 2 切入點(不含和局) 3 猜中 4 有切入點的牌靴 5 押了幾注 6 打了幾場 7 達標幾場
+    8 切入點開和局幾次 9 每個切入點都押一注的總輸贏（以 1/40 注計）"""
     s = start_random(seed)
     cards = np.empty(416, np.int64)
     for i in range(416):
@@ -199,9 +200,12 @@ def one_group(seed, players, days, bank, part, target, stop, shoes_per_day, max_
                     found = True
                     if reverse:
                         side[i] = 1 - side[i]
-                    if winner[i] != 2:
+                    if winner[i] == 2:
+                        count[8] += 1
+                    else:
                         count[2] += 1
                         count[3] += side[i] == winner[i]
+                        count[9] += (38 if side[i] == 1 else 40) if side[i] == winner[i] else -40
                 count[4] += found
                 for who in range(2):              # 0 抄數字，1 丟硬幣
                     if stopped[who]:
@@ -240,7 +244,7 @@ def one_group(seed, players, days, bank, part, target, stop, shoes_per_day, max_
 @njit(parallel=True, cache=True)
 def play(seeds, sizes, days, bank, part, target, stop, shoes_per_day, max_bets,
          times, same_cards, reverse, cards_left):
-    final = np.zeros((len(seeds), 2, sizes.max())); count = np.zeros((len(seeds), 8), np.int64)
+    final = np.zeros((len(seeds), 2, sizes.max())); count = np.zeros((len(seeds), 10), np.int64)
     for g in prange(len(seeds)):
         one_group(seeds[g], sizes[g], days, bank, part, target, stop, shoes_per_day, max_bets,
                   times, same_cards, reverse, cards_left, final[g], count[g])
@@ -265,7 +269,12 @@ def simulate(players, show=True):
 
 
 def main():
-    players = int(sys.argv[1].replace(",", "")) if len(sys.argv) > 1 else PLAYERS
+    try:
+        players = int(sys.argv[1].replace(",", "")) if len(sys.argv) > 1 else PLAYERS
+    except ValueError:
+        players = 0
+    if players < 1:
+        sys.exit("玩家人數請輸入數字，例如：python 2_players.py 200000")
     print(f"\n{players:,} 個玩家，每人帶 {BANKROLL:,}，打 {DAYS} 天。第一次執行要多等約半分鐘準備。\n")
     final, c = simulate(players)
     goal = BANKROLL * (1 + TAKE_PROFIT * SHOES_PER_DAY) ** DAYS
@@ -275,6 +284,7 @@ def main():
     if c[2]:
         print(f"切入點　　　　　：{c[2]:,} 次（和局不算）")
         print(f"猜中　　　　　　：{c[3] / c[2]:.2%}")
+        print(f"每押 100 元平均輸贏：{100 * c[9] / TICK / (c[2] + c[8]):+.2f} 元")
     print(f"等得到切入點的牌靴：{c[4] / c[1]:.1%}")
     print(f"平均每場押　　　：{c[5] / c[6]:.1f} 注，{c[7] / c[6]:.1%} 的場次賺到 {TAKE_PROFIT:.0%}")
     print("─" * 52)
